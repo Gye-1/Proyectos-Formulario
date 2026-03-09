@@ -1,6 +1,6 @@
 (function() {
     // -------------------- CONFIGURACIÓN --------------------
-    const scriptURL = 'https://script.google.com/macros/s/AKfycbwCwYODWcpul3h3Oa-sxZ-hC9DzwJ82YOsX7HkUOZPrdL2zQe5Foz9Sg0Uy59mRgZ9U/exec'; // REEMPLAZAR
+    const scriptURL = 'https://script.google.com/macros/s/AKfycbwRO82Kw8sBrYAyxJPuvhAl3BU-pvkwkWF4MzH2DpPyzl3i1ACIo1dzyVp3EU2zJq1fTQ/exec'; // Tu URL actualizada
     
     // -------------------- VARIABLES GLOBALES --------------------
     let mapUbicacion, mapComunidades;
@@ -609,9 +609,10 @@
                 return;
             }
             
-            // Recolectar datos
+            // Recolectar datos básicos (sin el PDF aún)
             const formData = new FormData();
             
+            // Datos de la organización
             formData.append('orgNombre', document.getElementById('orgNombre').value);
             formData.append('ruc', document.getElementById('ruc').value);
             formData.append('repLegal', document.getElementById('repLegal').value);
@@ -627,6 +628,7 @@
             formData.append('longitud', document.getElementById('longitud').value);
             formData.append('agaUbicacion', document.getElementById('agaNombre').value);
             
+            // Datos del proyecto
             formData.append('nombreProyecto', document.getElementById('nombreProyecto').value);
             formData.append('tipoProyecto', document.getElementById('tipoProyecto').value);
             formData.append('objetoProyecto', document.getElementById('objetoProyecto').value);
@@ -637,23 +639,34 @@
             
             if (potSelect?.value === 'Aumento del número de beneficiarios') {
                 const nuevos = document.getElementById('nuevosBeneficiarios');
-                if (!nuevos) { alert('Complete el campo de nuevos beneficiarios'); return; }
+                if (!nuevos || !nuevos.value) { 
+                    alert('Complete el campo de nuevos beneficiarios'); 
+                    return; 
+                }
                 formData.append('nuevosBeneficiarios', nuevos.value);
                 formData.append('descripcionMejora', '');
             } else if (potSelect?.value === 'Mejora de los servicios') {
                 const mejora = document.getElementById('descripcionMejora');
-                if (!mejora) { alert('Complete la descripción de mejora'); return; }
+                if (!mejora || !mejora.value) { 
+                    alert('Complete la descripción de mejora'); 
+                    return; 
+                }
                 formData.append('descripcionMejora', mejora.value);
                 formData.append('nuevosBeneficiarios', '');
+            } else {
+                formData.append('nuevosBeneficiarios', '');
+                formData.append('descripcionMejora', '');
             }
             
             formData.append('monto51', document.getElementById('monto51').value);
             
+            // Procesar el archivo PDF
             const fileInput = document.getElementById('pdfFile');
             if (fileInput.files.length === 0) { 
                 alert('Seleccione un archivo PDF'); 
                 return; 
             }
+            
             const pdfFile = fileInput.files[0];
             if (pdfFile.type !== 'application/pdf') { 
                 alert('Solo se permiten archivos PDF'); 
@@ -663,39 +676,95 @@
                 alert('El PDF no puede exceder 10 MB'); 
                 return; 
             }
-            formData.append('pdfFile', pdfFile);
             
-            // Enviar
-            fetch(scriptURL, { method: 'POST', body: formData })
-                .then(res => res.text())
-                .then(data => {
-                    respuestaDiv.innerHTML = '<span style="background:#2b7a4b; color:white; padding:8px 25px; border-radius:40px;">✅ Registro guardado exitosamente</span>';
-                    form.reset();
-                    actualizarCondicional();
-                    
-                    agasSeleccionados.clear();
-                    agasData.forEach(aga => {
-                        if (aga.polyComunidad) {
-                            aga.polyComunidad.setStyle({
-                                color: '#2b7a4b',
-                                weight: 1.5,
-                                opacity: 0.7,
-                                fillOpacity: 0
-                            });
-                        }
-                    });
-                    actualizarTagsComunidades();
-                    
-                    // Resetear marcador a posición inicial
-                    if (markerUbicacion) {
-                        markerUbicacion.setLatLng([-2.1894, -79.8891]);
-                        actualizarAgaDesdeCoords(markerUbicacion.getLatLng());
-                    }
-                })
-                .catch(err => {
-                    console.error(err);
-                    respuestaDiv.innerHTML = '<span style="background:#a53f3f; color:white; padding:8px 25px; border-radius:40px;">❌ Error al guardar. Revise conexión o URL Apps Script.</span>';
-                });
+            // Mostrar indicador de carga
+            respuestaDiv.innerHTML = '<span style="background:#f39c12; color:white; padding:8px 25px; border-radius:40px;">⏳ Enviando datos y PDF...</span>';
+            
+            // Leer el archivo como Base64 y luego enviar
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                // Extraer solo la parte Base64 (sin el prefijo data:application/pdf;base64,)
+                const base64Data = e.target.result.split(',')[1];
+                
+                // Agregar los datos del PDF al FormData
+                formData.append('pdfFile', base64Data);
+                formData.append('pdfFileName', pdfFile.name);
+                
+                // Enviar todos los datos
+                enviarFormulario(formData);
+            };
+            reader.onerror = function() {
+                respuestaDiv.innerHTML = '<span style="background:#a53f3f; color:white; padding:8px 25px; border-radius:40px;">❌ Error al leer el archivo PDF</span>';
+            };
+            reader.readAsDataURL(pdfFile); // Lee el archivo como Data URL (base64)
         });
+    }
+    
+    // Función separada para enviar el formulario (para mejor organización)
+    function enviarFormulario(formData) {
+        fetch(scriptURL, { 
+            method: 'POST', 
+            body: formData 
+        })
+        .then(res => {
+            if (!res.ok) {
+                throw new Error(`HTTP error! status: ${res.status}`);
+            }
+            return res.text();
+        })
+        .then(data => {
+            console.log('Respuesta del servidor:', data);
+            
+            // Intentar parsear como JSON si es posible
+            let respuestaJson;
+            try {
+                respuestaJson = JSON.parse(data);
+            } catch (e) {
+                // No es JSON, mostrar como texto
+                respuestaDiv.innerHTML = `<span style="background:#2b7a4b; color:white; padding:8px 25px; border-radius:40px;">✅ Registro guardado exitosamente</span>`;
+                resetearFormulario();
+                return;
+            }
+            
+            // Si es JSON y tiene mensaje de éxito
+            if (respuestaJson.result === 'success') {
+                respuestaDiv.innerHTML = '<span style="background:#2b7a4b; color:white; padding:8px 25px; border-radius:40px;">✅ Registro guardado exitosamente</span>';
+                resetearFormulario();
+            } else {
+                respuestaDiv.innerHTML = `<span style="background:#a53f3f; color:white; padding:8px 25px; border-radius:40px;">❌ Error: ${respuestaJson.message || 'Error desconocido'}</span>`;
+            }
+        })
+        .catch(err => {
+            console.error('Error en fetch:', err);
+            respuestaDiv.innerHTML = '<span style="background:#a53f3f; color:white; padding:8px 25px; border-radius:40px;">❌ Error al guardar. Revise conexión o URL Apps Script.</span>';
+        });
+    }
+    
+    // Función para resetear el formulario después de un envío exitoso
+    function resetearFormulario() {
+        const form = document.getElementById('proyectoForm');
+        if (form) {
+            form.reset();
+            actualizarCondicional();
+            
+            agasSeleccionados.clear();
+            agasData.forEach(aga => {
+                if (aga.polyComunidad) {
+                    aga.polyComunidad.setStyle({
+                        color: '#2b7a4b',
+                        weight: 1.5,
+                        opacity: 0.7,
+                        fillOpacity: 0
+                    });
+                }
+            });
+            actualizarTagsComunidades();
+            
+            // Resetear marcador a posición inicial
+            if (markerUbicacion) {
+                markerUbicacion.setLatLng([-2.1894, -79.8891]);
+                actualizarAgaDesdeCoords(markerUbicacion.getLatLng());
+            }
+        }
     }
 })();
